@@ -1,0 +1,1019 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trick Tower — Decision Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&family=Rajdhani:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --gold: #c8971f;
+  --gold-dim: #8a6610;
+  --gold-bright: #f0b830;
+  --bg: #080c0f;
+  --bg2: #0d1219;
+  --bg3: #111820;
+  --bg4: #161f2a;
+  --panel: #0f1720;
+  --border: #1e2d3a;
+  --border2: #263545;
+  --text: #c8d8e8;
+  --text2: #7090a8;
+  --text3: #3d5568;
+  --red: #c0392b;
+  --red-dim: #7a1f16;
+  --red-bright: #e74c3c;
+  --green: #1a7a4a;
+  --green-bright: #27ae60;
+  --amber: #b7770d;
+  --amber-bright: #e67e22;
+  --blue: #1a5276;
+  --blue-bright: #2980b9;
+  --accent: #00d4ff;
+  --accent-dim: #006d85;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%; height: 100%; overflow: hidden;
+  background: var(--bg);
+  font-family: 'Share Tech Mono', monospace;
+  color: var(--text);
+}
+
+/* ─── SCANLINE OVERLAY ─── */
+body::before {
+  content: '';
+  position: fixed; inset: 0; z-index: 9999;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    transparent,
+    transparent 2px,
+    rgba(0,0,0,0.04) 2px,
+    rgba(0,0,0,0.04) 4px
+  );
+}
+
+/* ─── LAYOUT ─── */
+#app {
+  display: grid;
+  grid-template-rows: 52px 1fr 38px;
+  grid-template-columns: 1fr;
+  height: 100vh;
+  width: 100vw;
+}
+
+/* ─── TOPBAR ─── */
+#topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  z-index: 10;
+}
+
+#topbar::after {
+  content: '';
+  position: absolute; bottom: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  opacity: 0.5;
+}
+
+.logo {
+  font-family: 'Orbitron', monospace;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: var(--gold);
+  text-shadow: 0 0 20px rgba(200,151,31,0.4);
+}
+.logo span { color: var(--text2); font-weight: 400; }
+
+.topbar-stats {
+  display: flex; gap: 2px;
+}
+
+.tstat {
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 16px; height: 52px;
+  border-left: 1px solid var(--border);
+  font-size: 11px; color: var(--text2);
+}
+.tstat:last-child { border-right: 1px solid var(--border); }
+.tstat .val {
+  font-family: 'Orbitron', monospace;
+  font-size: 16px; font-weight: 700;
+  color: var(--gold);
+}
+.tstat .val.danger { color: var(--red-bright); }
+.tstat .val.warn { color: var(--amber-bright); }
+.tstat .val.ok { color: var(--green-bright); }
+
+.topbar-right { display: flex; align-items: center; gap: 12px; }
+
+/* ─── MAIN BODY ─── */
+#main {
+  display: grid;
+  grid-template-columns: 190px 1fr 240px;
+  overflow: hidden;
+}
+
+/* ─── PANELS ─── */
+.panel {
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow: hidden;
+}
+.panel:last-child { border-right: none; }
+
+.panel-header {
+  padding: 10px 14px 9px;
+  border-bottom: 1px solid var(--border);
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 11px; font-weight: 600;
+  letter-spacing: 2px;
+  color: var(--gold);
+  background: var(--bg2);
+  flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between;
+}
+
+.panel-body { flex: 1; overflow-y: auto; padding: 10px; }
+.panel-body::-webkit-scrollbar { width: 3px; }
+.panel-body::-webkit-scrollbar-track { background: transparent; }
+.panel-body::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+/* ─── HEATMAP ─── */
+.hm-list { display: flex; flex-direction: column; gap: 2px; }
+
+.hm-row {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 6px;
+  border-radius: 3px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: all 0.15s;
+  position: relative;
+}
+.hm-row:hover { background: var(--bg3); border-color: var(--border2); }
+.hm-row.active {
+  background: rgba(200,151,31,0.08);
+  border-color: var(--gold-dim);
+}
+.hm-row.blocked { opacity: 0.28; cursor: not-allowed; }
+.hm-row.observed { }
+
+.hm-floor-num {
+  font-size: 10px; color: var(--text3);
+  min-width: 24px; font-family: 'Orbitron', monospace;
+}
+.hm-row.active .hm-floor-num { color: var(--gold); }
+
+.hm-bar-bg {
+  flex: 1; height: 6px;
+  background: var(--bg3); border-radius: 1px; overflow: hidden;
+}
+.hm-bar { height: 100%; border-radius: 1px; transition: width 0.4s ease; }
+
+.hm-count { font-size: 9px; color: var(--text3); min-width: 20px; text-align: right; }
+.hm-obs-dot {
+  width: 4px; height: 4px; border-radius: 50%;
+  background: var(--accent-dim);
+  flex-shrink: 0;
+}
+
+/* ─── CENTER: FLOOR VIEW ─── */
+#center-panel {
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg);
+}
+
+#center-header {
+  padding: 10px 16px;
+  background: var(--bg2);
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.floor-title {
+  font-family: 'Orbitron', monospace;
+  font-size: 13px; font-weight: 700; color: var(--text);
+}
+.floor-subtitle { font-size: 10px; color: var(--text2); margin-top: 2px; }
+
+.ctrl-btns { display: flex; gap: 6px; }
+.btn {
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  padding: 6px 12px;
+  border-radius: 3px;
+  cursor: pointer;
+  border: 1px solid var(--border2);
+  background: var(--bg3);
+  color: var(--text2);
+  transition: all 0.15s;
+  letter-spacing: 0.5px;
+}
+.btn:hover { border-color: var(--text2); color: var(--text); }
+.btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.btn.btn-gold {
+  border-color: var(--gold-dim);
+  background: rgba(200,151,31,0.08);
+  color: var(--gold);
+}
+.btn.btn-gold:hover { background: rgba(200,151,31,0.15); border-color: var(--gold); }
+.btn.btn-accent {
+  border-color: var(--accent-dim);
+  background: rgba(0,212,255,0.06);
+  color: var(--accent);
+}
+.btn.btn-accent:hover { background: rgba(0,212,255,0.12); }
+.btn.btn-danger {
+  border-color: var(--red-dim);
+  background: rgba(192,57,43,0.08);
+  color: var(--red-bright);
+}
+.btn.btn-danger:hover { background: rgba(192,57,43,0.15); }
+
+#prisoner-grid {
+  flex: 1; overflow-y: auto; padding: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+  gap: 6px;
+  align-content: start;
+}
+#prisoner-grid::-webkit-scrollbar { width: 3px; }
+#prisoner-grid::-webkit-scrollbar-thumb { background: var(--border2); }
+
+.empty-msg {
+  grid-column: 1 / -1;
+  display: flex; align-items: center; justify-content: center;
+  height: 200px;
+  color: var(--text3); font-size: 12px; letter-spacing: 1px;
+  flex-direction: column; gap: 12px;
+  text-align: center;
+}
+.empty-msg .arrow { font-size: 28px; color: var(--border2); }
+
+.p-card {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px;
+  cursor: pointer;
+  transition: all 0.12s;
+  position: relative;
+  overflow: hidden;
+}
+.p-card::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 2px;
+  background: var(--border2);
+  transition: background 0.12s;
+}
+.p-card:hover { border-color: var(--border2); background: var(--bg4); }
+.p-card:hover::before { background: var(--text3); }
+.p-card.sel-a { border-color: #2980b9; background: rgba(41,128,185,0.1); }
+.p-card.sel-a::before { background: #2980b9; }
+.p-card.sel-b { border-color: #27ae60; background: rgba(39,174,96,0.1); }
+.p-card.sel-b::before { background: #27ae60; }
+.p-card.flagged { border-color: var(--red-dim); }
+.p-card.flagged::before { background: var(--red-bright); }
+.p-card.instigator { border-color: var(--amber-bright); background: rgba(230,126,34,0.08); }
+.p-card.instigator::before { background: var(--amber-bright); }
+
+.p-id { font-size: 9px; color: var(--text3); margin-bottom: 4px; }
+.p-threat {
+  font-family: 'Orbitron', monospace;
+  font-size: 18px; font-weight: 700; color: var(--text);
+  line-height: 1;
+  margin-bottom: 5px;
+}
+.p-tag {
+  display: inline-block;
+  font-size: 8px; font-weight: 500;
+  padding: 2px 5px; border-radius: 2px;
+  letter-spacing: 0.5px;
+}
+.tag-v { background: rgba(192,57,43,0.25); color: #e74c3c; border: 1px solid rgba(192,57,43,0.4); }
+.tag-n { background: rgba(39,174,96,0.15); color: #2ecc71; border: 1px solid rgba(39,174,96,0.3); }
+.p-flag-dot {
+  position: absolute; top: 5px; right: 5px;
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--red-bright);
+}
+.p-ins-mark {
+  position: absolute; top: 5px; right: 5px;
+  width: 5px; height: 5px; border-radius: 50%;
+  background: var(--amber-bright);
+}
+
+/* ─── RIGHT PANEL ─── */
+#right-panel { overflow-y: auto; }
+#right-panel::-webkit-scrollbar { width: 3px; }
+#right-panel::-webkit-scrollbar-thumb { background: var(--border2); }
+
+.r-section { padding: 12px 14px; border-bottom: 1px solid var(--border); }
+
+.r-label {
+  font-family: 'Rajdhani', sans-serif;
+  font-size: 10px; font-weight: 600; letter-spacing: 1.5px;
+  color: var(--text3); margin-bottom: 8px;
+  text-transform: uppercase;
+}
+
+/* Attention bar */
+.att-wrap { margin-bottom: 6px; }
+.att-track { height: 5px; background: var(--bg3); border-radius: 2px; overflow: hidden; margin: 5px 0; }
+.att-fill { height: 100%; border-radius: 2px; transition: width 0.5s ease; background: var(--green-bright); }
+.att-fill.warn { background: var(--amber-bright); }
+.att-fill.danger { background: var(--red-bright); }
+.att-meta { font-size: 10px; color: var(--text2); display: flex; justify-content: space-between; }
+
+/* Separation score */
+.sep-block {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 4px; padding: 12px;
+  margin-bottom: 10px;
+}
+.sep-big {
+  font-family: 'Orbitron', monospace;
+  font-size: 32px; font-weight: 900;
+  color: var(--text); line-height: 1;
+}
+.sep-sub { font-size: 10px; color: var(--text2); margin-top: 3px; }
+.sep-track { height: 4px; background: var(--bg); border-radius: 2px; overflow: hidden; margin: 8px 0 4px; }
+.sep-fill { height: 100%; border-radius: 2px; transition: width 0.6s ease, background 0.4s; }
+.risk-row { display: flex; justify-content: space-between; font-size: 10px; }
+.risk-label { color: var(--text2); }
+.risk-val { }
+.risk-val.high { color: var(--red-bright); }
+.risk-val.med { color: var(--amber-bright); }
+.risk-val.low { color: var(--green-bright); }
+
+/* Swap preview */
+.swap-box {
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  border-radius: 4px; padding: 10px;
+  font-size: 11px; color: var(--text2);
+  min-height: 44px;
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 8px;
+}
+.sw-a { color: #5dade2; font-weight: 500; }
+.sw-b { color: #58d68d; font-weight: 500; }
+.sw-arrow { color: var(--text3); font-size: 14px; }
+.sw-cost { margin-left: auto; font-size: 9px; color: var(--text3); }
+
+.btn-stack { display: flex; flex-direction: column; gap: 5px; }
+.btn-stack .btn { text-align: left; padding: 8px 12px; font-size: 10px; }
+
+/* Flag list */
+.flag-items { max-height: 100px; overflow-y: auto; }
+.flag-items::-webkit-scrollbar { width: 2px; }
+.flag-items::-webkit-scrollbar-thumb { background: var(--border2); }
+.flag-item {
+  font-size: 10px; color: var(--red-bright);
+  padding: 2px 0; border-bottom: 1px solid var(--border);
+  line-height: 1.5;
+}
+.flag-item:last-child { border: none; }
+.flag-item.ins { color: var(--amber-bright); }
+
+.ins-reveal {
+  background: rgba(183,119,13,0.08);
+  border: 1px solid var(--amber);
+  border-radius: 4px; padding: 10px;
+  font-size: 10px; color: var(--amber-bright);
+  line-height: 1.7; margin-top: 8px;
+}
+
+/* Log */
+.log-entries { display: flex; flex-direction: column; }
+.log-entry {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 10px; line-height: 1.5;
+}
+.log-entry:last-child { border: none; }
+.log-t { color: var(--text3); margin-right: 4px; }
+.log-obs { color: #5dade2; }
+.log-swap { color: #58d68d; }
+.log-flag { color: #e74c3c; }
+.log-win { color: #2ecc71; font-weight: 500; }
+.log-sys { color: var(--text2); }
+.log-warn { color: var(--amber-bright); }
+
+/* ─── FOOTER ─── */
+#footer {
+  background: var(--bg2);
+  border-top: 1px solid var(--border);
+  padding: 0 24px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 10px; color: var(--text3);
+  position: relative;
+}
+#footer::before {
+  content: '';
+  position: absolute; top: 0; left: 0; right: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold-dim), transparent);
+  opacity: 0.4;
+}
+#footer-hint { font-style: italic; color: var(--text2); }
+.footer-btns { display: flex; gap: 8px; }
+.footer-btns .btn { padding: 4px 10px; font-size: 9px; }
+
+/* Turn progress */
+.turn-bar {
+  position: absolute; bottom: 0; left: 0;
+  height: 2px;
+  background: var(--gold);
+  transition: width 0.4s ease;
+  opacity: 0.5;
+}
+
+/* ─── ANIMATIONS ─── */
+@keyframes flicker {
+  0%,100% { opacity: 1; }
+  92% { opacity: 1; }
+  93% { opacity: 0.7; }
+  94% { opacity: 1; }
+  97% { opacity: 0.85; }
+  98% { opacity: 1; }
+}
+.logo { animation: flicker 8s infinite; }
+
+@keyframes pulse-border {
+  0%,100% { border-color: var(--gold-dim); }
+  50% { border-color: var(--gold); }
+}
+.hm-row.active { animation: pulse-border 2s infinite; }
+
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.p-card { animation: fadeInUp 0.2s ease both; }
+
+/* Grid intro stagger */
+.p-card:nth-child(1)  { animation-delay: 0.00s; }
+.p-card:nth-child(2)  { animation-delay: 0.02s; }
+.p-card:nth-child(3)  { animation-delay: 0.04s; }
+.p-card:nth-child(4)  { animation-delay: 0.06s; }
+.p-card:nth-child(5)  { animation-delay: 0.08s; }
+.p-card:nth-child(6)  { animation-delay: 0.10s; }
+.p-card:nth-child(7)  { animation-delay: 0.12s; }
+.p-card:nth-child(8)  { animation-delay: 0.14s; }
+.p-card:nth-child(9)  { animation-delay: 0.16s; }
+.p-card:nth-child(10) { animation-delay: 0.18s; }
+
+/* ─── CORNER DECORATION ─── */
+.corner-deco {
+  position: absolute;
+  width: 12px; height: 12px;
+  border-color: var(--gold-dim);
+  border-style: solid;
+  opacity: 0.4;
+}
+.corner-deco.tl { top: 4px; left: 4px; border-width: 1px 0 0 1px; }
+.corner-deco.tr { top: 4px; right: 4px; border-width: 1px 1px 0 0; }
+.corner-deco.bl { bottom: 4px; left: 4px; border-width: 0 0 1px 1px; }
+.corner-deco.br { bottom: 4px; right: 4px; border-width: 0 1px 1px 0; }
+</style>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- TOPBAR -->
+  <div id="topbar">
+    <div class="logo">TRICK <span>TOWER</span> — DECISION ENGINE</div>
+    <div class="topbar-stats">
+      <div class="tstat">
+        <span>TURN</span>
+        <span class="val" id="s-turn">1</span>
+        <span style="color:var(--text3);font-size:10px">/50</span>
+      </div>
+      <div class="tstat">
+        <span>ATTENTION</span>
+        <span class="val" id="s-att">100</span>
+      </div>
+      <div class="tstat">
+        <span>SWAPS</span>
+        <span class="val" id="s-swaps">0</span>
+      </div>
+      <div class="tstat">
+        <span>FLAGGED</span>
+        <span class="val" id="s-flagged">0</span>
+      </div>
+      <div class="tstat">
+        <span>SEPARATION</span>
+        <span class="val" id="s-sep">0%</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div id="phase-label" style="font-size:10px;color:var(--text2);letter-spacing:1px">RIOT IN PROGRESS</div>
+    </div>
+  </div>
+
+  <!-- MAIN -->
+  <div id="main">
+
+    <!-- LEFT: HEATMAP -->
+    <div class="panel">
+      <div class="panel-header">
+        THREAT HEATMAP
+        <span style="font-size:9px;color:var(--text3);letter-spacing:0">FLOORS 1–15</span>
+      </div>
+      <div class="panel-body">
+        <div class="hm-list" id="hm-list"></div>
+        <div style="margin-top:16px;font-size:9px;color:var(--text3);line-height:2;">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+            <div style="width:20px;height:4px;background:#27ae60;border-radius:1px"></div>
+            <span>safe (&lt;30% violent)</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+            <div style="width:20px;height:4px;background:#e67e22;border-radius:1px"></div>
+            <span>elevated</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+            <div style="width:20px;height:4px;background:#e74c3c;border-radius:1px"></div>
+            <span>critical (&gt;70%)</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+            <div style="width:6px;height:6px;background:var(--accent-dim);border-radius:50%"></div>
+            <span>previously observed</span>
+          </div>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border);color:var(--text3);">
+            Dimmed floor = guard rotation lock
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER: FLOOR VIEW -->
+    <div id="center-panel">
+      <div id="center-header">
+        <div>
+          <div class="floor-title" id="floor-title">SELECT A FLOOR</div>
+          <div class="floor-subtitle" id="floor-sub">Click any floor on the heatmap to begin observation</div>
+        </div>
+        <div class="ctrl-btns">
+          <button class="btn" onclick="autoObs()">Auto-observe</button>
+          <button class="btn" onclick="autoSwapFn()">Auto-swap</button>
+          <button class="btn btn-danger" onclick="initGame()" style="padding:6px 10px;">Reset</button>
+        </div>
+      </div>
+      <div id="prisoner-grid">
+        <div class="empty-msg">
+          <div class="arrow">↖</div>
+          <div>Observe a floor to see its prisoners</div>
+          <div style="font-size:10px;color:var(--text3);">15 floors · 100 prisoners · 50 turns</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: ACTIONS -->
+    <div class="panel" id="right-panel">
+      <div class="panel-header">ACTION ENGINE</div>
+
+      <div class="r-section">
+        <div class="r-label">Separation score</div>
+        <div class="sep-block">
+          <div class="sep-big" id="sep-big">0%</div>
+          <div class="sep-sub">floor purity index</div>
+          <div class="sep-track"><div class="sep-fill" id="sep-fill" style="width:0%;background:#e74c3c"></div></div>
+          <div class="risk-row">
+            <span class="risk-label">cluster risk</span>
+            <span class="risk-val high" id="risk-val">CRITICAL</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="r-section">
+        <div class="r-label">Attention pool</div>
+        <div class="att-track"><div class="att-fill" id="att-bar" style="width:100%"></div></div>
+        <div class="att-meta">
+          <span id="att-num">100 / 100</span>
+          <span id="att-cost" style="color:var(--text3)">swap cost: 1</span>
+        </div>
+      </div>
+
+      <div class="r-section">
+        <div class="r-label">Swap selection</div>
+        <div class="swap-box" id="swap-box">
+          <span style="color:var(--text3);font-size:10px">Select two prisoners on the floor</span>
+        </div>
+        <div class="btn-stack">
+          <button class="btn btn-accent" id="btn-swap" disabled onclick="execSwap()">↔ Execute swap</button>
+          <button class="btn btn-gold" onclick="detectFalsified()">⬡ Detect falsified records</button>
+        </div>
+      </div>
+
+      <div class="r-section">
+        <div class="r-label">Flagged records (<span id="flag-count">0</span>)</div>
+        <div class="flag-items" id="flag-items">
+          <div style="font-size:10px;color:var(--text3);">None detected — run detection after observing floors</div>
+        </div>
+        <div id="ins-reveal" style="display:none" class="ins-reveal"></div>
+      </div>
+
+      <div class="r-section" style="flex:1">
+        <div class="r-label">Mission log</div>
+        <div class="log-entries" id="log-entries"></div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- FOOTER -->
+  <div id="footer">
+    <div class="corner-deco tl"></div>
+    <div class="corner-deco tr"></div>
+    <div id="footer-hint">Tip: the instigator is never the loudest — watch who others gravitate toward.</div>
+    <div class="footer-btns">
+      <button class="btn" onclick="autoObs()">▶ Quick observe</button>
+      <button class="btn btn-gold" onclick="detectFalsified()">⬡ Scan all seen</button>
+    </div>
+    <div id="turn-progress" style="font-size:10px;color:var(--text3);">
+      <span id="turns-left">50 turns remaining</span>
+    </div>
+    <div class="turn-bar" id="turn-bar" style="width:100%"></div>
+  </div>
+
+</div>
+
+<script>
+const FLOORS = 15, PRISONERS = 100;
+let prisoners = [], turn = 1, att = 100, swaps = 0;
+let curFloor = null, lastFloor = null;
+let selA = null, selB = null;
+let flagged = new Set(), insFound = false;
+let obsHistory = [];
+let insId = -1;
+
+function rnd(a,b){ return Math.floor(Math.random()*(b-a+1))+a; }
+function pick(arr){ return arr[rnd(0,arr.length-1)]; }
+
+function initGame(){
+  prisoners=[]; turn=1; att=100; swaps=0;
+  curFloor=null; lastFloor=null;
+  selA=null; selB=null;
+  flagged=new Set(); insFound=false; obsHistory=[];
+  insId = rnd(0,99);
+
+  for(let i=0;i<PRISONERS;i++){
+    const trueThreat = rnd(1,10);
+    const trueV = trueThreat >= 6;
+    const isFake = i===insId || Math.random()<0.15;
+    const recThreat = isFake ? (i===insId ? rnd(1,3) : (trueV?rnd(1,4):rnd(7,10))) : trueThreat;
+    const recV = isFake ? (i===insId ? false : !trueV) : trueV;
+    prisoners.push({
+      id:i, cell:i+1, floor:rnd(1,FLOORS),
+      trueThreat, trueV, recThreat, recV,
+      isFake, isIns:i===insId,
+      gravScore:0, obsFloors:[]
+    });
+  }
+
+  document.getElementById('prisoner-grid').innerHTML = `
+    <div class="empty-msg">
+      <div class="arrow">↖</div>
+      <div>Observe a floor to see its prisoners</div>
+      <div style="font-size:10px;color:var(--text3);">15 floors · 100 prisoners · 50 turns</div>
+    </div>`;
+  document.getElementById('floor-title').textContent = 'SELECT A FLOOR';
+  document.getElementById('floor-sub').textContent = 'Click any floor on the heatmap to begin observation';
+  document.getElementById('swap-box').innerHTML = '<span style="color:var(--text3);font-size:10px">Select two prisoners on the floor</span>';
+  document.getElementById('ins-reveal').style.display = 'none';
+  document.getElementById('flag-items').innerHTML = '<div style="font-size:10px;color:var(--text3);">None detected — run detection after observing floors</div>';
+  document.getElementById('log-entries').innerHTML = '';
+  document.getElementById('btn-swap').disabled = true;
+
+  addLog('sys','Tower initialized — 100 prisoners, 15 floors. Riot active.');
+  addLog('sys',`Instigator disguised as T${prisoners[insId].recThreat} / ${prisoners[insId].recV?'violent':'non-violent'}.`);
+  renderHeatmap(); updateStats(); updateSep(); updateFooter();
+}
+
+/* ─── HEATMAP ─── */
+function floorPs(f){ return prisoners.filter(p=>p.floor===f); }
+function vRatio(f){ const fp=floorPs(f); return fp.length ? fp.filter(p=>p.trueV).length/fp.length : 0; }
+
+function heatColor(r){
+  if(r>0.7) return '#e74c3c';
+  if(r>0.5) return '#e67e22';
+  if(r>0.3) return '#f0b429';
+  return '#27ae60';
+}
+
+function renderHeatmap(){
+  const el = document.getElementById('hm-list');
+  el.innerHTML = '';
+  for(let f=1;f<=FLOORS;f++){
+    const fp = floorPs(f);
+    const r = vRatio(f);
+    const wasObs = obsHistory.includes(f);
+    const isActive = f === curFloor;
+    const isBlocked = f === lastFloor;
+
+    const row = document.createElement('div');
+    row.className = 'hm-row' + (isActive?' active':'') + (isBlocked?' blocked':'');
+    row.innerHTML = `
+      <div class="hm-floor-num">F${f}</div>
+      <div class="hm-bar-bg"><div class="hm-bar" style="width:${Math.round(r*100)}%;background:${heatColor(r)}"></div></div>
+      <div class="hm-count">${fp.length}</div>
+      ${wasObs ? '<div class="hm-obs-dot"></div>' : '<div style="width:4px"></div>'}
+    `;
+    if(!isBlocked) row.onclick = () => obsFloor(f);
+    else row.title = 'Guard rotation — cannot observe same floor twice in a row';
+    el.appendChild(row);
+  }
+}
+
+/* ─── OBSERVATION ─── */
+function obsFloor(f){
+  if(f === lastFloor){ addLog('warn',`Floor ${f} locked — guard rotation.`); return; }
+  if(turn > 50){ addLog('warn','50 turns exhausted. Riot resolved.'); return; }
+
+  lastFloor = curFloor;
+  curFloor = f;
+  obsHistory.push(f);
+  selA = null; selB = null;
+  document.getElementById('btn-swap').disabled = true;
+
+  simulateMovement(f);
+  const fp = floorPs(f);
+  const vCount = fp.filter(p=>p.trueV).length;
+
+  document.getElementById('floor-title').textContent = `FLOOR ${f}`;
+  document.getElementById('floor-sub').textContent =
+    `${fp.length} prisoners visible · ${vCount} truly violent · ${fp.length-vCount} non-violent`;
+
+  addLog('obs',`T${turn} — Floor ${f}: ${fp.length} prisoners (${vCount} violent).`);
+  fp.forEach(p=>{ p.obsFloors.push(f); if(p.isIns) p.gravScore++; });
+
+  renderFloor(f);
+  renderHeatmap();
+  updateStats(); updateSep(); updateFooter();
+}
+
+function simulateMovement(obsF){
+  prisoners.forEach(p=>{
+    if(p.floor===obsF) return;
+    if(Math.random()<0.22){
+      const similar = prisoners.filter(q=>q.id!==p.id&&q.trueV===p.trueV&&q.floor!==obsF);
+      if(similar.length) p.floor = pick(similar.slice(0,5)).floor;
+    }
+    if(p.isIns && Math.random()<0.4){
+      const hotFloors = [...Array(FLOORS)].map((_,i)=>({f:i+1,r:vRatio(i+1)}))
+        .filter(x=>x.f!==obsF)
+        .sort((a,b)=>b.r-a.r);
+      if(hotFloors.length){ p.floor = hotFloors[0].f; p.gravScore++; }
+    }
+  });
+}
+
+/* ─── FLOOR RENDER ─── */
+function renderFloor(f){
+  const fp = floorPs(f);
+  const grid = document.getElementById('prisoner-grid');
+  grid.innerHTML = '';
+  if(!fp.length){
+    grid.innerHTML = '<div class="empty-msg"><div>Floor is empty</div></div>';
+    return;
+  }
+  fp.forEach(p=>{
+    const c = document.createElement('div');
+    c.className = 'p-card'
+      + (p===selA?' sel-a':'')
+      + (p===selB?' sel-b':'')
+      + (flagged.has(p.id)?' flagged':'')
+      + (p.isIns&&insFound?' instigator':'');
+    c.innerHTML = `
+      <div class="p-id">#${(p.id+1).toString().padStart(3,'0')}</div>
+      <div class="p-threat">T${p.recThreat}</div>
+      <span class="p-tag ${p.recV?'tag-v':'tag-n'}">${p.recV?'VIOLENT':'NON-VIO'}</span>
+      ${flagged.has(p.id) && !p.isIns ? '<div class="p-flag-dot"></div>' : ''}
+      ${p.isIns&&insFound ? '<div class="p-ins-mark"></div>' : ''}
+    `;
+    c.onclick = () => selectP(p);
+    grid.appendChild(c);
+  });
+}
+
+/* ─── SWAP SELECTION ─── */
+function selectP(p){
+  if(selA===p) selA=null;
+  else if(selB===p) selB=null;
+  else if(!selA) selA=p;
+  else if(!selB) selB=p;
+  else { selA=selB; selB=p; }
+  updateSwapBox();
+  if(curFloor) renderFloor(curFloor);
+}
+
+function swapCost(){ return swaps<10 ? 1 : 1+(swaps-9); }
+
+function updateSwapBox(){
+  const box = document.getElementById('swap-box');
+  const cost = swapCost();
+  if(selA&&selB){
+    box.innerHTML = `
+      <span class="sw-a">#${selA.id+1} F${selA.floor}</span>
+      <span class="sw-arrow">⇄</span>
+      <span class="sw-b">#${selB.id+1} F${selB.floor}</span>
+      <span class="sw-cost">cost:${cost}</span>
+    `;
+    document.getElementById('btn-swap').disabled = att < cost;
+  } else if(selA){
+    box.innerHTML = `<span class="sw-a">#${selA.id+1} F${selA.floor}</span><span style="color:var(--text3);font-size:10px;margin-left:8px">— select second prisoner</span>`;
+    document.getElementById('btn-swap').disabled = true;
+  } else {
+    box.innerHTML = '<span style="color:var(--text3);font-size:10px">Select two prisoners on the floor</span>';
+    document.getElementById('btn-swap').disabled = true;
+  }
+}
+
+function execSwap(){
+  if(!selA||!selB) return;
+  const cost = swapCost();
+  if(att<cost){ addLog('warn','Insufficient attention.'); return; }
+  const [af,ac,bf,bc] = [selA.floor,selA.cell,selB.floor,selB.cell];
+  selA.floor=bf; selA.cell=bc;
+  selB.floor=af; selB.cell=ac;
+  att-=cost; swaps++; turn++;
+  addLog('swap',`Swapped #${selA.id+1}→F${selA.floor} ↔ #${selB.id+1}→F${selB.floor} (cost ${cost}).`);
+  selA=null; selB=null;
+  document.getElementById('btn-swap').disabled=true;
+  document.getElementById('swap-box').innerHTML='<span style="color:var(--text3);font-size:10px">Select two prisoners on the floor</span>';
+  if(curFloor) renderFloor(curFloor);
+  renderHeatmap(); updateStats(); updateSep(); updateFooter(); checkEnd();
+}
+
+/* ─── AUTO FUNCTIONS ─── */
+function autoObs(){
+  let best=null, bestScore=-1;
+  for(let f=1;f<=FLOORS;f++){
+    if(f===lastFloor) continue;
+    const timesObs = obsHistory.filter(x=>x===f).length;
+    const score = vRatio(f)*10 - timesObs*0.5 + Math.random()*0.4;
+    if(score>bestScore){ bestScore=score; best=f; }
+  }
+  if(best) obsFloor(best);
+}
+
+function autoSwapFn(){
+  if(!curFloor){ autoObs(); return; }
+  const fp = floorPs(curFloor);
+  const vio = fp.filter(p=>p.trueV);
+  if(!vio.length){ addLog('sys','No violent prisoners here.'); return; }
+  let targetF = null;
+  for(let f=1;f<=FLOORS;f++){
+    if(f===curFloor||f===lastFloor) continue;
+    if(vRatio(f)<0.25 && floorPs(f).length>0){ targetF=f; break; }
+  }
+  if(!targetF){ addLog('sys','No safe target floor found.'); return; }
+  const safe = floorPs(targetF);
+  if(!safe.length) return;
+  selA=vio[0]; selB=pick(safe);
+  execSwap();
+}
+
+/* ─── DETECTION ─── */
+function detectFalsified(){
+  const seen = prisoners.filter(p=>obsHistory.includes(p.floor));
+  let found=0;
+  seen.forEach(p=>{
+    if(p.isFake && !flagged.has(p.id)){
+      const disc = Math.abs(p.trueThreat-p.recThreat)>=3 || p.trueV!==p.recV;
+      if(disc){
+        flagged.add(p.id); found++;
+        if(p.isIns && !insFound){
+          insFound=true;
+          const rev=document.getElementById('ins-reveal');
+          rev.style.display='block';
+          rev.innerHTML=`<strong>Instigator identified — #${p.id+1}</strong><br>Record: T${p.recThreat} / ${p.recV?'violent':'non-violent'}<br>True: T10 / violent<br>Gravitational score: ${p.gravScore}<br><br>"They are the one others gravitate toward without knowing why."`;
+          addLog('flag',`INSTIGATOR FOUND: #${p.id+1} — disguised as T${p.recThreat}, true threat T10.`);
+        } else {
+          addLog('flag',`Falsified: #${p.id+1} — rec T${p.recThreat}/${p.recV?'V':'NV'} vs true T${p.trueThreat}/${p.trueV?'V':'NV'}.`);
+        }
+      }
+    }
+  });
+  if(!found) addLog('sys','No new falsified records on observed floors.');
+  updateFlagList(); updateStats();
+  if(curFloor) renderFloor(curFloor);
+}
+
+function updateFlagList(){
+  const el=document.getElementById('flag-items');
+  if(!flagged.size){
+    el.innerHTML='<div style="font-size:10px;color:var(--text3);">None detected — run detection after observing floors</div>';
+    return;
+  }
+  el.innerHTML=[...flagged].map(id=>{
+    const p=prisoners[id];
+    return`<div class="flag-item${p.isIns?' ins':''}">#${id+1}: rec T${p.recThreat}/${p.recV?'V':'NV'} → true T${p.trueThreat}/${p.trueV?'V':'NV'}${p.isIns?' [INSTIGATOR]':''}</div>`;
+  }).join('');
+  document.getElementById('flag-count').textContent=flagged.size;
+}
+
+/* ─── STATS & SCORES ─── */
+function updateSep(){
+  let total=0, hotFloors=0;
+  for(let f=1;f<=FLOORS;f++){
+    const fp=floorPs(f);
+    if(!fp.length) continue;
+    const r=vRatio(f);
+    total+=Math.max(r,1-r);
+    if(r>0.7) hotFloors++;
+  }
+  const score=Math.round((total/FLOORS)*100);
+  const riskPct=Math.round(hotFloors/FLOORS*100);
+  const riskLabel=riskPct>60?'CRITICAL':riskPct>30?'ELEVATED':'LOW';
+  const riskClass=riskPct>60?'high':riskPct>30?'med':'low';
+  const fillColor=score>=75?'#27ae60':score>=50?'#e67e22':'#e74c3c';
+
+  document.getElementById('sep-big').textContent=score+'%';
+  document.getElementById('sep-fill').style.width=score+'%';
+  document.getElementById('sep-fill').style.background=fillColor;
+  document.getElementById('risk-val').textContent=riskLabel;
+  document.getElementById('risk-val').className='risk-val '+riskClass;
+  document.getElementById('s-sep').textContent=score+'%';
+
+  const sVal = document.getElementById('s-sep');
+  sVal.className='val'+(score>=75?' ok':score>=50?' warn':' danger');
+}
+
+function updateStats(){
+  const attPct=att;
+  document.getElementById('s-turn').textContent=turn;
+  document.getElementById('s-att').textContent=att;
+  document.getElementById('s-swaps').textContent=swaps;
+  document.getElementById('s-flagged').textContent=flagged.size;
+
+  const attBar=document.getElementById('att-bar');
+  attBar.style.width=attPct+'%';
+  attBar.className='att-fill'+(att<30?' danger':att<60?' warn':'');
+  document.getElementById('att-num').textContent=`${att} / 100`;
+  document.getElementById('att-cost').textContent=`swap cost: ${swapCost()}`;
+
+  // topbar color cues
+  const sv=document.getElementById('s-att');
+  sv.className='val'+(att<30?' danger':att<60?' warn':'');
+}
+
+function updateFooter(){
+  const remaining=50-turn+1;
+  document.getElementById('turns-left').textContent=`${Math.max(0,remaining)} turns remaining`;
+  document.getElementById('turn-bar').style.width=`${(remaining/50)*100}%`;
+
+  const hotF=[...Array(FLOORS)].map((_,i)=>i+1).filter(f=>f!==lastFloor).sort((a,b)=>vRatio(b)-vRatio(a))[0];
+  const tips=[
+    `Observe Floor ${hotF} next — highest unobserved threat density.`,
+    swaps>=10?`Swap cost is ${swapCost()} attention — be selective.`:`${10-swaps} cheap swaps before escalation.`,
+    insFound?'Instigator isolated. Focus on separation score.':'Watch for prisoners others cluster around — that is your instigator.',
+    flagged.size?`${flagged.size} records flagged. Run detection again after new floors.`:'Run "Detect falsified" after each observation.',
+  ];
+  document.getElementById('footer-hint').textContent=tips[Math.floor(turn/3)%tips.length];
+}
+
+function checkEnd(){
+  if(turn>50||att<=0){
+    const sep=parseInt(document.getElementById('sep-big').textContent);
+    if(sep>=75&&insFound){
+      addLog('win',`VICTORY — Separation ${sep}%, instigator found. Tower secured.`);
+      document.getElementById('phase-label').textContent='RIOT CONTAINED';
+      document.getElementById('phase-label').style.color='var(--green-bright)';
+    } else {
+      addLog('warn',`Game over — Sep: ${sep}%. Instigator ${insFound?'found':'at large'}.`);
+      document.getElementById('phase-label').textContent=sep>=60?'TOWER STABLE':'TOWER CRITICAL';
+      document.getElementById('phase-label').style.color=sep>=60?'var(--amber-bright)':'var(--red-bright)';
+    }
+  }
+}
+
+/* ─── LOG ─── */
+function addLog(type,msg){
+  const el=document.getElementById('log-entries');
+  const d=document.createElement('div');
+  d.className='log-entry';
+  const cls=type==='obs'?'log-obs':type==='swap'?'log-swap':type==='flag'?'log-flag':type==='win'?'log-win':type==='warn'?'log-warn':'log-sys';
+  d.innerHTML=`<span class="log-t">[T${turn}]</span><span class="${cls}"> ${msg}</span>`;
+  el.insertBefore(d,el.firstChild);
+  if(el.children.length>60) el.removeChild(el.lastChild);
+}
+
+// Boot
+initGame();
+</script>
+</body>
+</html>
